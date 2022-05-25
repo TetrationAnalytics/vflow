@@ -53,7 +53,7 @@ func TestMirrorIPFIX(t *testing.T) {
 		}
 	}()
 
-	time.Sleep(1 * time.Second)
+	time.Sleep(2 * time.Second)
 
 	go func() {
 		b := make([]byte, 1500)
@@ -91,9 +91,7 @@ func TestMirrorIPFIX(t *testing.T) {
 		return
 	}
 
-	body := ipfixBuffer.Get().([]byte)
-	copy(body, []byte("hello"))
-	body = body[:5]
+	body := []byte("hello")
 
 	msg <- IPFIXUDPMsg{
 		body: body,

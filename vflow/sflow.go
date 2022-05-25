@@ -32,8 +32,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/VerizonDigital/vflow/producer"
-	"github.com/VerizonDigital/vflow/sflow"
+	"github.com/EdgeCast/vflow/producer"
+	"github.com/EdgeCast/vflow/sflow"
 )
 
 // SFUDPMsg represents sFlow UDP message
@@ -49,6 +49,7 @@ type SFlow struct {
 	workers int
 	stop    bool
 	stats   SFlowStats
+	conn    *net.UDPConn
 	pool    chan chan struct{}
 }
 
@@ -64,7 +65,10 @@ type SFlowStats struct {
 
 var (
 	sFlowUDPCh = make(chan SFUDPMsg, 1000)
+	sFlowMCh   = make(chan SFUDPMsg, 1000)
 	sFlowMQCh  = make(chan []byte, 1000)
+
+	sFlowMirrorEnabled bool
 
 	// sflow udp payload pool
 	sFlowBuffer = &sync.Pool{
@@ -76,26 +80,27 @@ var (
 
 // NewSFlow constructs sFlow collector
 func NewSFlow() *SFlow {
-	logger = opts.Logger
-
 	return &SFlow{
 		port:    opts.SFlowPort,
+		addr:    opts.SFlowAddr,
 		workers: opts.SFlowWorkers,
-		pool:    make(chan chan struct{}, maxWorkers),
 	}
 }
 
 func (s *SFlow) run() {
+	var err error
 	// exit if the sflow is disabled
 	if !opts.SFlowEnabled {
 		logger.Println("sflow has been disabled")
 		return
 	}
 
+	s.pool = make(chan chan struct{}, maxWorkers)
+
 	hostPort := net.JoinHostPort(s.addr, strconv.Itoa(s.port))
 	udpAddr, _ := net.ResolveUDPAddr("udp", hostPort)
 
-	conn, err := net.ListenUDP("udp", udpAddr)
+	s.conn, err = net.ListenUDP("udp", udpAddr)
 	if err != nil {
 		logger.Fatal(err)
 	}
@@ -109,11 +114,16 @@ func (s *SFlow) run() {
 		}()
 	}
 
+	go mirrorSFlowDispatcher(sFlowMCh)
+
 	logger.Printf("sFlow is running (UDP: listening on [::]:%d workers#: %d)", s.port, s.workers)
 
 	go func() {
-		p := producer.NewProducer(opts.MQName)
+		if !opts.ProducerEnabled {
+			return
+		}
 
+		p := producer.NewProducer(opts.MQName)
 		p.MQConfigFile = path.Join(opts.VFlowConfigPath, opts.MQConfigFile)
 		p.MQErrorCount = &s.stats.MQErrorCount
 		p.Logger = logger
@@ -136,8 +146,8 @@ func (s *SFlow) run() {
 
 	for !s.stop {
 		b := sFlowBuffer.Get().([]byte)
-		conn.SetReadDeadline(time.Now().Add(1e9))
-		n, raddr, err := conn.ReadFromUDP(b)
+		s.conn.SetReadDeadline(time.Now().Add(1e9))
+		n, raddr, err := s.conn.ReadFromUDP(b)
 		if err != nil {
 			continue
 		}
@@ -145,14 +155,20 @@ func (s *SFlow) run() {
 		atomic.AddUint64(&s.stats.UDPCount, 1)
 		sFlowUDPCh <- SFUDPMsg{raddr, b[:n]}
 	}
-
 }
 
 func (s *SFlow) shutdown() {
+	// exit if the sFlow v5 is disabled
+	if !opts.SFlowEnabled {
+		return
+	}
+
+	// stop reading from UDP listener
 	s.stop = true
 	logger.Println("stopping sflow service gracefully ...")
 	time.Sleep(1 * time.Second)
-	logger.Println("vFlow has been shutdown")
+	s.conn.Close()
+	logger.Println("sFlow has been shutdown")
 	close(sFlowUDPCh)
 }
 
@@ -160,6 +176,7 @@ func (s *SFlow) sFlowWorker(wQuit chan struct{}) {
 	var (
 		reader *bytes.Reader
 		msg    SFUDPMsg
+		mirror SFUDPMsg
 		ok     bool
 		b      []byte
 	)
@@ -181,10 +198,21 @@ LOOP:
 				msg.raddr, len(msg.body))
 		}
 
+		if sFlowMirrorEnabled {
+			mirror.raddr = msg.raddr
+			mirror.body = sFlowBuffer.Get().([]byte)
+			mirror.body = append(mirror.body[:0], msg.body...)
+
+			select {
+			case sFlowMCh <- mirror:
+			default:
+			}
+		}
+
 		reader = bytes.NewReader(msg.body)
 		d := sflow.NewSFDecoder(reader, opts.SFlowTypeFilter)
 		datagram, err := d.SFDecode()
-		if err != nil || len(datagram.Samples) < 1 {
+		if err != nil || (len(datagram.Counters) < 1 && len(datagram.Samples) < 1) {
 			sFlowBuffer.Put(msg.body[:opts.SFlowUDPSize])
 			continue
 		}

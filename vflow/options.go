@@ -30,6 +30,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"reflect"
 	"runtime"
 	"strconv"
 	"strings"
@@ -57,16 +58,21 @@ type Options struct {
 
 	// stats options
 	StatsEnabled  bool   `yaml:"stats-enabled"`
+	StatsFormat   string `yaml:"stats-format"`
 	StatsHTTPAddr string `yaml:"stats-http-addr"`
 	StatsHTTPPort string `yaml:"stats-http-port"`
 
 	// sFlow options
-	SFlowEnabled    bool           `yaml:"sflow-enabled"`
-	SFlowPort       int            `yaml:"sflow-port"`
-	SFlowUDPSize    int            `yaml:"sflow-udp-size"`
-	SFlowWorkers    int            `yaml:"sflow-workers"`
-	SFlowTopic      string         `yaml:"sflow-topic"`
-	SFlowTypeFilter arrUInt32Flags `yaml:"sflow-type-filter"`
+	SFlowEnabled       bool           `yaml:"sflow-enabled"`
+	SFlowPort          int            `yaml:"sflow-port"`
+	SFlowAddr          string         `yaml:"sflow-addr"`
+	SFlowUDPSize       int            `yaml:"sflow-udp-size"`
+	SFlowWorkers       int            `yaml:"sflow-workers"`
+	SFlowTopic         string         `yaml:"sflow-topic"`
+	SFlowMirrorAddr    string         `yaml:"sflow-mirror-addr"`
+	SFlowMirrorPort    int            `yaml:"sflow-mirror-port"`
+	SFlowMirrorWorkers int            `yaml:"sflow-mirror-workers"`
+	SFlowTypeFilter    arrUInt32Flags `yaml:"sflow-type-filter"`
 
 	// IPFIX options
 	IPFIXEnabled       bool   `yaml:"ipfix-enabled"`
@@ -84,6 +90,7 @@ type Options struct {
 	// Netflow V5
 	NetflowV5Enabled bool   `yaml:"netflow5-enabled"`
 	NetflowV5Port    int    `yaml:"netflow5-port"`
+	NetflowV5Addr    string `yaml:"netflow5-addr"`
 	NetflowV5UDPSize int    `yaml:"netflow5-udp-size"`
 	NetflowV5Workers int    `yaml:"netflow5-workers"`
 	NetflowV5Topic   string `yaml:"netflow5-topic"`
@@ -91,14 +98,16 @@ type Options struct {
 	// Netflow
 	NetflowV9Enabled      bool   `yaml:"netflow9-enabled"`
 	NetflowV9Port         int    `yaml:"netflow9-port"`
+	NetflowV9Addr         string `yaml:"netflow9-addr"`
 	NetflowV9UDPSize      int    `yaml:"netflow9-udp-size"`
 	NetflowV9Workers      int    `yaml:"netflow9-workers"`
 	NetflowV9Topic        string `yaml:"netflow9-topic"`
 	NetflowV9TplCacheFile string `yaml:"netflow9-tpl-cache-file"`
 
 	// producer
-	MQName       string `yaml:"mq-name"`
-	MQConfigFile string `yaml:"mq-config-file"`
+	ProducerEnabled bool   `yaml:"producer-enabled"`
+	MQName          string `yaml:"mq-name"`
+	MQConfigFile    string `yaml:"mq-config-file"`
 
 	VFlowConfigPath string
 }
@@ -137,15 +146,19 @@ func NewOptions() *Options {
 		Logger:     log.New(os.Stderr, "[vflow] ", log.Ldate|log.Ltime),
 
 		StatsEnabled:  true,
+		StatsFormat:   "prometheus",
 		StatsHTTPPort: "8081",
 		StatsHTTPAddr: "",
 
-		SFlowEnabled:    true,
-		SFlowPort:       6343,
-		SFlowUDPSize:    1500,
-		SFlowWorkers:    200,
-		SFlowTopic:      "vflow.sflow",
-		SFlowTypeFilter: []uint32{},
+		SFlowEnabled:       true,
+		SFlowPort:          6343,
+		SFlowUDPSize:       1500,
+		SFlowWorkers:       200,
+		SFlowTopic:         "vflow.sflow",
+		SFlowMirrorAddr:    "",
+		SFlowMirrorPort:    4171,
+		SFlowMirrorWorkers: 5,
+		SFlowTypeFilter:    []uint32{},
 
 		IPFIXEnabled:       true,
 		IPFIXRPCEnabled:    true,
@@ -171,8 +184,9 @@ func NewOptions() *Options {
 		NetflowV9Topic:        "vflow.netflow9",
 		NetflowV9TplCacheFile: "/tmp/netflowv9.templates",
 
-		MQName:       "kafka",
-		MQConfigFile: "mq.conf",
+		ProducerEnabled: true,
+		MQName:          "kafka",
+		MQConfigFile:    "mq.conf",
 
 		VFlowConfigPath: "/etc/vflow",
 	}
@@ -182,8 +196,8 @@ func NewOptions() *Options {
 func GetOptions() *Options {
 	opts := NewOptions()
 
-	opts.vFlowFlagSet()
-	opts.vFlowVersion()
+	opts.flagSet()
+	opts.printVersion()
 
 	if opts.Verbose {
 		opts.Logger.Printf("the full logging enabled")
@@ -206,13 +220,13 @@ func GetOptions() *Options {
 	opts.vFlowPIDWrite()
 
 	opts.Logger.Printf("Welcome to vFlow v.%s Apache License 2.0", version)
-	opts.Logger.Printf("Copyright (C) 2018 Verizon. github.com/VerizonDigital/vflow")
+	opts.Logger.Printf("Copyright (C) 2018 Verizon. github.com/EdgeCast/vflow")
 
 	return opts
 }
 
 func (opts Options) vFlowPIDWrite() {
-	f, err := os.OpenFile(opts.PIDFile, os.O_WRONLY|os.O_CREATE, 0666)
+	f, err := os.OpenFile(opts.PIDFile, os.O_WRONLY|os.O_TRUNC|os.O_CREATE, 0666)
 	if err != nil {
 		opts.Logger.Println(err)
 		return
@@ -232,22 +246,19 @@ func (opts Options) vFlowIsRunning() bool {
 
 	cmd := exec.Command("kill", "-0", string(b))
 	_, err = cmd.Output()
-	if err != nil {
-		return false
-	}
 
-	return true
+	return err == nil
 }
 
-func (opts Options) vFlowVersion() {
+func (opts Options) printVersion() {
 	if opts.version {
 		fmt.Printf("vFlow version: %s\n", version)
 		os.Exit(0)
 	}
 }
 
-// GetCPU returns the number of the CPU
-func (opts Options) GetCPU() int {
+// getCPU returns the number of the CPU
+func (opts Options) getCPU() int {
 	var (
 		numCPU      int
 		availCPU    = runtime.NumCPU()
@@ -288,12 +299,13 @@ func (opts Options) GetCPU() int {
 	return numCPU
 }
 
-func (opts *Options) vFlowFlagSet() {
+func (opts *Options) flagSet() {
 
 	var config string
 	flag.StringVar(&config, "config", "/etc/vflow/vflow.conf", "path to config file")
 
-	vFlowLoadCfg(opts)
+	opts.getEnv()
+	opts.loadCfg()
 
 	// global options
 	flag.BoolVar(&opts.Verbose, "verbose", opts.Verbose, "enable/disable verbose logging")
@@ -305,16 +317,21 @@ func (opts *Options) vFlowFlagSet() {
 
 	// stats options
 	flag.BoolVar(&opts.StatsEnabled, "stats-enabled", opts.StatsEnabled, "enable/disable stats listener")
+	flag.StringVar(&opts.StatsFormat, "stats-format", opts.StatsFormat, "stats format")
 	flag.StringVar(&opts.StatsHTTPPort, "stats-http-port", opts.StatsHTTPPort, "stats port listener")
 	flag.StringVar(&opts.StatsHTTPAddr, "stats-http-addr", opts.StatsHTTPAddr, "stats bind address listener")
 
 	// sflow options
 	flag.BoolVar(&opts.SFlowEnabled, "sflow-enabled", opts.SFlowEnabled, "enable/disable sflow listener")
 	flag.IntVar(&opts.SFlowPort, "sflow-port", opts.SFlowPort, "sflow port number")
+	flag.StringVar(&opts.SFlowAddr, "sflow-addr", opts.SFlowAddr, "sflow IP address to bind to")
 	flag.IntVar(&opts.SFlowUDPSize, "sflow-max-udp-size", opts.SFlowUDPSize, "sflow maximum UDP size")
 	flag.IntVar(&opts.SFlowWorkers, "sflow-workers", opts.SFlowWorkers, "sflow workers number")
 	flag.StringVar(&opts.SFlowTopic, "sflow-topic", opts.SFlowTopic, "sflow topic name")
 	flag.Var(&opts.SFlowTypeFilter, "sflow-type-filter", "sflow type filter")
+	flag.StringVar(&opts.SFlowMirrorAddr, "sflow-mirror-addr", opts.SFlowMirrorAddr, "sflow mirror destination address")
+	flag.IntVar(&opts.SFlowMirrorPort, "sflow-mirror-port", opts.SFlowMirrorPort, "sflow mirror destination port number")
+	flag.IntVar(&opts.SFlowMirrorWorkers, "sflow-mirror-workers", opts.SFlowMirrorWorkers, "sflow mirror workers number")
 
 	// ipfix options
 	flag.BoolVar(&opts.IPFIXEnabled, "ipfix-enabled", opts.IPFIXEnabled, "enable/disable IPFIX listener")
@@ -332,6 +349,7 @@ func (opts *Options) vFlowFlagSet() {
 	// netflow version 5
 	flag.BoolVar(&opts.NetflowV5Enabled, "netflow5-enabled", opts.NetflowV5Enabled, "enable/disable netflow version 5 listener")
 	flag.IntVar(&opts.NetflowV5Port, "netflow5-port", opts.NetflowV5Port, "Netflow Version 5 port number")
+	flag.StringVar(&opts.NetflowV5Addr, "netflow5-addr", opts.NetflowV5Addr, "Netflow 5 IP address to bind to")
 	flag.IntVar(&opts.NetflowV5UDPSize, "netflow5-max-udp-size", opts.NetflowV5UDPSize, "Netflow version 5 maximum UDP size")
 	flag.IntVar(&opts.NetflowV5Workers, "netflow5-workers", opts.NetflowV5Workers, "Netflow version 5 workers number")
 	flag.StringVar(&opts.NetflowV5Topic, "netflow5-topic", opts.NetflowV5Topic, "Netflow version 5 topic name")
@@ -339,12 +357,14 @@ func (opts *Options) vFlowFlagSet() {
 	// netflow version 9
 	flag.BoolVar(&opts.NetflowV9Enabled, "netflow9-enabled", opts.NetflowV9Enabled, "enable/disable netflow version 9 listener")
 	flag.IntVar(&opts.NetflowV9Port, "netflow9-port", opts.NetflowV9Port, "Netflow Version 9 port number")
+	flag.StringVar(&opts.NetflowV9Addr, "netflow9-addr", opts.NetflowV9Addr, "Netflow 9 IP address to bind to")
 	flag.IntVar(&opts.NetflowV9UDPSize, "netflow9-max-udp-size", opts.NetflowV9UDPSize, "Netflow version 9 maximum UDP size")
 	flag.IntVar(&opts.NetflowV9Workers, "netflow9-workers", opts.NetflowV9Workers, "Netflow version 9 workers number")
 	flag.StringVar(&opts.NetflowV9Topic, "netflow9-topic", opts.NetflowV9Topic, "Netflow version 9 topic name")
 	flag.StringVar(&opts.NetflowV9TplCacheFile, "netflow9-tpl-cache-file", opts.NetflowV9TplCacheFile, "Netflow version 9 template cache file")
 
 	// producer options
+	flag.BoolVar(&opts.ProducerEnabled, "producer-enabled", opts.ProducerEnabled, "enable/disable producer message queue")
 	flag.StringVar(&opts.MQName, "mqueue", opts.MQName, "producer message queue name")
 	flag.StringVar(&opts.MQConfigFile, "mqueue-conf", opts.MQConfigFile, "producer message queue configuration file")
 
@@ -362,7 +382,7 @@ func (opts *Options) vFlowFlagSet() {
 	vflow -verbose=true
 
 	# for more information
-	https://github.com/VerizonDigital/vflow/blob/master/docs/config.md
+	https://github.com/EdgeCast/vflow/blob/master/docs/config.md
 
     `)
 
@@ -371,7 +391,7 @@ func (opts *Options) vFlowFlagSet() {
 	flag.Parse()
 }
 
-func vFlowLoadCfg(opts *Options) {
+func (opts *Options) loadCfg() {
 	var file = path.Join(opts.VFlowConfigPath, "vflow.conf")
 
 	for i, flag := range os.Args {
@@ -390,5 +410,38 @@ func vFlowLoadCfg(opts *Options) {
 	err = yaml.Unmarshal(b, opts)
 	if err != nil {
 		opts.Logger.Println(err)
+	}
+}
+
+func (opts *Options) getEnv() {
+	r := reflect.TypeOf(*opts)
+	for i := 0; i < r.NumField(); i++ {
+		key := strings.ToUpper(r.Field(i).Tag.Get("yaml"))
+		key = strings.ReplaceAll(key, "-", "_")
+		key = fmt.Sprintf("VFLOW_%s", key)
+		value := os.Getenv(key)
+
+		ve := reflect.ValueOf(opts).Elem()
+		if value != "" {
+			switch ve.Field(i).Kind() {
+			case reflect.String:
+				ve.Field(i).SetString(value)
+			case reflect.Int:
+				v, err := strconv.Atoi(value)
+				if err != nil {
+					log.Fatal(err)
+					return
+				}
+				ve.Field(i).SetInt(int64(v))
+			case reflect.Bool:
+				v, err := strconv.ParseBool(value)
+				if err != nil {
+					log.Fatal(err)
+					return
+				}
+				ve.Field(i).SetBool(v)
+			}
+
+		}
 	}
 }

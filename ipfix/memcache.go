@@ -33,7 +33,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/VerizonDigital/vflow/log"
+	"github.com/EdgeCast/vflow/log"
 )
 
 var shardNo = 32

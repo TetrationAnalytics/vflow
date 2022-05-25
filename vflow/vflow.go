@@ -49,16 +49,16 @@ func main() {
 	)
 
 	opts = GetOptions()
-	runtime.GOMAXPROCS(opts.GetCPU())
+	runtime.GOMAXPROCS(opts.getCPU())
 
 	signal.Notify(signalCh, syscall.SIGINT, syscall.SIGTERM)
+	logger = opts.Logger
 
-	sFlow := NewSFlow()
-	ipfix := NewIPFIX()
-	netflow5 := NewNetflowV5()
-	netflow9 := NewNetflowV9()
+	if !opts.ProducerEnabled {
+		logger.Println("producer message queue has been disabled")
+	}
 
-	protos := []proto{sFlow, ipfix, netflow5, netflow9}
+	protos := []proto{NewSFlow(), NewIPFIX(), NewNetflowV5(), NewNetflowV9()}
 
 	for _, p := range protos {
 		wg.Add(1)
@@ -68,7 +68,7 @@ func main() {
 		}(p)
 	}
 
-	go statsHTTPServer(ipfix, sFlow, netflow5, netflow9)
+	go statsExpose(protos)
 
 	<-signalCh
 

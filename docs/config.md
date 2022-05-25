@@ -43,7 +43,7 @@ The vFlow configuration contains the following keys
 |netflow5-port           | 9996                           | server netflow v5 UDP port                       |
 |netflow5-workers        | 50                             | netflow v5 concurrent decoders                   |
 |netflow5-topic          | vflow.netflow5                 | netflow v5 message queue topic name              |
-|netflow5-udp-size       | 1500                           | maximum netflow v9 UDP packet size 
+|netflow5-udp-size       | 1500                           | maximum netflow v9 UDP packet size               |
 |netflow9-enabled        | true                           | enable/disable netflow v9 decoders               |
 |netflow9-port           | 4729                           | server netflow v9 UDP port                       |
 |netflow9-workers        | 50                             | netflow v9 concurrent decoders                   |
@@ -52,10 +52,12 @@ The vFlow configuration contains the following keys
 |netflow9-tpl-cache-file | /tmp/netflow9.templates        | netflow v9 templates cache file                  |
 |dynamic-workers         | true                           | enable/disable dynamic workers feature           |
 |stats-enabled           | true                           | enable/disable web stats listener                |
+|stats-format            | prometheus                     | set prometheus or restful format                 |
 |stats-http-addr         | *                              | web stats address option at server startup       |
 |stats-http-port         | 8081                           | web stats TCP port                               |
-|mq-name                 | kafka                          | [message queues](#message-queues)        |
+|mq-name                 | kafka                          | [message queues](#message-queues)                |
 |mq-config-file          | /etc/vflow/mq.conf             | message queue config file                        |
+|producer-enabled        | true                           | enable/disable producer message queue            |
 
 The default configuration path is /etc/vflow/vflow.conf but you can change it as below:
 ```
@@ -77,7 +79,7 @@ The vFlow supports these message queuing
 - kafka
 - kafka.segmentio
 - nsq
-- nat
+- nats
 - rawSocket
 
 Note: there are two kafka drivers: [Kafka Sarama](https://github.com/Shopify/sarama) (Default) and [Kafka Segmentio](https://github.com/segmentio/kafka-go) (Kafka-Go)
@@ -103,12 +105,14 @@ The Kafka configuration contains the following key
 |compression          | none        | VFLOW_KAFKA_COMPRESSION      | compression codecs: gzip, snappy, lz4                                              |
 |retry-max            | 2           | VFLOW_KAFKA_RETRY_MAX        | the total number of times to retry                                                 |
 |request-size-max     | 104857600   | VFLOW_KAFKA_REQUEST_SIZE_MAX | the maximum size (in bytes) of any request that will be attempted to send to Kafka |
-|retry-backoff        | 10          | VFLOW_KAFKA_RETRY_BACKOFF    | wait for leader election to occur before retrying in milliseconds              |
-|tls-enabled          | false       | VFLOW_KAFKA_TLS_ENABLED      | connect using TLS                                                                   |
+|retry-backoff        | 10          | VFLOW_KAFKA_RETRY_BACKOFF    | wait for leader election to occur before retrying in milliseconds                  |
+|tls-enabled          | false       | VFLOW_KAFKA_TLS_ENABLED      | connect using TLS                                                                  |
 |tls-cert             | none        | VFLOW_KAFKA_TLS_CERT         | certificate file for client authentication                                         |
 |tls-key              | none        | VFLOW_KAFKA_TLS_KEY          | key file for client authentication                                                 |
 |ca-file              | none        | VFLOW_KAFKA_CA_FILE          | certificate authority file for TLS client authentication                           |
-|tls-skip-verify      | true        | VFLOW_KAFKA_TLS_SKIP_VERIFY  | if true, the server's certificate will not validate                                                      |
+|tls-skip-verify      | true        | VFLOW_KAFKA_TLS_SKIP_VERIFY  | if true, the server's certificate will not validate                                |
+|sasl-username        | none        | VFLOW_KAFKA_SASL_USERNAME    | username for SASL authentication                                                   |
+|sasl-username        | none        | VFLOW_KAFKA_SASL_PASSWORD    | password for SASL authentication                                                   |
 
 ## Example
 ```
