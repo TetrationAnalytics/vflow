@@ -225,13 +225,13 @@ func TestDecodeDataTpl(t *testing.T) {
 
 	ip := net.ParseIP("127.0.0.1")
 	templates := GetCache("")
-	d := NewDecoder(ip, tpl)
+	d := NewDecoder(ip, 0, tpl)
 	_, err := d.Decode(templates)
 	if err != nil {
 		t.Error(err)
 	}
 
-	d = NewDecoder(ip, payload)
+	d = NewDecoder(ip, 0, payload)
 	_, err = d.Decode(templates)
 	if err != nil {
 		t.Error(err)
