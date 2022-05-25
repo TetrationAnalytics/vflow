@@ -30,7 +30,7 @@ import (
 
 	"golang.org/x/time/rate"
 
-	"github.com/VerizonDigital/vflow/mirror"
+	"github.com/EdgeCast/vflow/mirror"
 )
 
 const (
@@ -131,7 +131,7 @@ func (i *IPFIX) Run() {
 
 func (i *IPFIX) sendData() {
 	var (
-		packets  = i.genPackets(dataType)
+		packets = i.genPackets(dataType)
 	)
 
 	var limiter = rate.NewLimiter(rate.Limit(i.RateLimit), 1000)

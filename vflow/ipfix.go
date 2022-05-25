@@ -31,8 +31,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/VerizonDigital/vflow/ipfix"
-	"github.com/VerizonDigital/vflow/producer"
+	"github.com/EdgeCast/vflow/ipfix"
+	"github.com/EdgeCast/vflow/producer"
 )
 
 // IPFIX represents IPFIX collector
@@ -85,7 +85,6 @@ func NewIPFIX() *IPFIX {
 		port:    opts.IPFIXPort,
 		addr:    opts.IPFIXAddr,
 		workers: opts.IPFIXWorkers,
-		pool:    make(chan chan struct{}, maxWorkers),
 	}
 }
 
@@ -95,6 +94,8 @@ func (i *IPFIX) run() {
 		logger.Println("ipfix has been disabled")
 		return
 	}
+
+	i.pool = make(chan chan struct{}, maxWorkers)
 
 	hostPort := net.JoinHostPort(i.addr, strconv.Itoa(i.port))
 	udpAddr, _ := net.ResolveUDPAddr("udp", hostPort)
@@ -115,7 +116,10 @@ func (i *IPFIX) run() {
 
 	logger.Printf("ipfix is running (UDP: listening on [::]:%d workers#: %d)", i.port, i.workers)
 
-	ipfix.LoadExtElements(opts.VFlowConfigPath)
+	err = ipfix.LoadExtElements(opts.VFlowConfigPath)
+	if err != nil {
+		logger.Println("load.ext.elements:", err)
+	}
 
 	mCache = ipfix.GetCache(opts.IPFIXTplCacheFile)
 	go ipfix.RPC(mCache, &ipfix.RPCConfig{
@@ -126,8 +130,11 @@ func (i *IPFIX) run() {
 	go mirrorIPFIXDispatcher(ipfixMCh)
 
 	go func() {
-		p := producer.NewProducer(opts.MQName)
+		if !opts.ProducerEnabled {
+			return
+		}
 
+		p := producer.NewProducer(opts.MQName)
 		p.MQConfigFile = path.Join(opts.VFlowConfigPath, opts.MQConfigFile)
 		p.MQErrorCount = &i.stats.MQErrorCount
 		p.Logger = logger
@@ -164,7 +171,6 @@ func (i *IPFIX) run() {
 func (i *IPFIX) shutdown() {
 	// exit if the ipfix is disabled
 	if !opts.IPFIXEnabled {
-		logger.Println("ipfix disabled")
 		return
 	}
 

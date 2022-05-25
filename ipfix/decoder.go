@@ -29,8 +29,8 @@ import (
 	"io"
 	"net"
 
-	"github.com/VerizonDigital/vflow/log"
-	"github.com/VerizonDigital/vflow/reader"
+	"github.com/EdgeCast/vflow/log"
+	"github.com/EdgeCast/vflow/reader"
 )
 
 // Decoder represents IPFIX payload and remote address
@@ -175,8 +175,7 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	// This check is somewhat redundant with the switch-clause below, but the retrieve() operation should not be executed inside the loop.
 	if setID > 255 {
 		var ok bool
-		tr, ok = mem.retrieve(setID, d.raddr, d.rport, srcID)
-		if !ok {
+		if tr, ok = mem.retrieve(setID, d.raddr, d.rport, srcID); !ok {
 			select {
 			case rpcChan <- RPCRequest{
 				ID: setHeader.SetID,
@@ -205,8 +204,7 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 			// Template record or template option record
 
 			// Check if only padding is left in this set. A template id of zero indicates padding bytes, which MUST be zero.
-			templateId, err := d.reader.PeekUint16()
-			if err == nil && templateId == 0 {
+			if templateID, err := d.reader.PeekUint16(); err == nil && templateID == 0 {
 				break
 			}
 
@@ -222,6 +220,9 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 		} else if setID >= 4 && setID <= 255 {
 			// Reserved set, do not read any records
 			break
+		} else if setID == 0 {
+			// Invalid set
+			return fmt.Errorf("failed to decodeSet / invalid setID")
 		} else {
 			if r := remainingBytes(); r < int(tr.Length) {
 				// In this case, the template/data were probably incorrect/corrupted,
@@ -241,9 +242,14 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 			}
 			// Data set
 			var data []DecodedField
-			data, err = d.decodeData(tr)
-			if err == nil {
+			if data, err = d.decodeData(tr); err == nil {
 				msg.DataSets = append(msg.DataSets, data)
+			} else {
+				switch err.(type) {
+				case nonfatalError:
+				default:
+					return err
+				}
 			}
 		}
 	}
@@ -252,8 +258,7 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	// This is necessary if the set is padded, has a reserved set ID, or a nonfatal error occurred
 	leftoverBytes := remainingBytes()
 	if leftoverBytes > 0 {
-		_, skipErr := d.reader.Read(leftoverBytes)
-		if skipErr != nil {
+		if _, skipErr := d.reader.Read(leftoverBytes); skipErr != nil {
 			log.Logger.Printf("error while skipping leftover bytes for "+
 				"SetID %d SrcAgentID %s SrcID %d (template Record: %d, Length: %d): "+
 				"setHeader.Length: %d, leftover bytes: %d, startCount: %d, curPointer: %d",
@@ -540,12 +545,10 @@ func (d *Decoder) getDataLength(fieldSpecifierLen uint16, t FieldType) (uint16, 
 
 	if (t == String || t == OctetArray || t == Unknown) && (fieldSpecifierLen == 65535) {
 		var len8 uint8
-		len8, err = r.Uint8()
-		if err != nil {
+		if len8, err = r.Uint8(); err != nil {
 			return 0, err
 		} else if len8 == 255 {
-			readLength, err = r.Uint16()
-			if err != nil {
+			if readLength, err = r.Uint16(); err != nil {
 				return 0, err
 			}
 		} else {
@@ -581,13 +584,11 @@ func (d *Decoder) decodeData(tr TemplateRecord) ([]DecodedField, error) {
 			fieldType = Unknown
 		}
 
-		readLength, err = d.getDataLength(tr.ScopeFieldSpecifiers[i].Length, fieldType)
-		if err != nil {
+		if readLength, err = d.getDataLength(tr.ScopeFieldSpecifiers[i].Length, fieldType); err != nil {
 			return nil, err
 		}
 
-		b, err = r.Read(int(readLength))
-		if err != nil {
+		if b, err = r.Read(int(readLength)); err != nil {
 			return nil, err
 		}
 
@@ -617,13 +618,11 @@ func (d *Decoder) decodeData(tr TemplateRecord) ([]DecodedField, error) {
 			fieldType = Unknown
 		}
 
-		readLength, err = d.getDataLength(tr.FieldSpecifiers[i].Length, fieldType)
-		if err != nil {
+		if readLength, err = d.getDataLength(tr.FieldSpecifiers[i].Length, fieldType); err != nil {
 			return nil, err
 		}
 
-		b, err = r.Read(int(readLength))
-		if err != nil {
+		if b, err = r.Read(int(readLength)); err != nil {
 			return nil, err
 		}
 
@@ -639,6 +638,10 @@ func (d *Decoder) decodeData(tr TemplateRecord) ([]DecodedField, error) {
 			TemplateID:   tr.TemplateID,
 			Source:       d.raddr,
 		})
+	}
+
+	if len(fields) == 0 {
+		return nil, fmt.Errorf("failed to decodeData")
 	}
 
 	return fields, nil

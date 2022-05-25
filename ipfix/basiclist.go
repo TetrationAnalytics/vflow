@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 
-	"github.com/VerizonDigital/vflow/reader"
+	"github.com/EdgeCast/vflow/reader"
 )
 
 /*

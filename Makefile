@@ -1,4 +1,4 @@
-VERSION= 0.7.0
+VERSION= 0.9.0
 PACKAGES= $(shell find . -name '*.go' -print0 | xargs -0 -n1 dirname | sort --unique)
 LDFLAGS= -ldflags "-X main.version=${VERSION}"
 DEBPATH= scripts/dpkg
@@ -42,12 +42,9 @@ tools:
 	go get github.com/kisielk/errcheck
 	go get github.com/alecthomas/gocyclo
 
-depends:
-	go get -d ./...
-
-build: depends
-	cd vflow; go build $(LDFLAGS)
-	cd stress; go build
+build: 
+	cd vflow; CGO_ENABLED=0 go build $(LDFLAGS)
+	cd stress; CGO_ENABLED=0 go build
 
 dpkg: build
 	mkdir -p ${DEBPATH}/etc/init.d ${DEBPATH}/etc/logrotate.d

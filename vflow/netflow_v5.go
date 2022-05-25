@@ -31,8 +31,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/VerizonDigital/vflow/netflow/v5"
-	"github.com/VerizonDigital/vflow/producer"
+	netflow5 "github.com/EdgeCast/vflow/netflow/v5"
+	"github.com/EdgeCast/vflow/producer"
 )
 
 // NetflowV5 represents netflow v5 collector
@@ -77,17 +77,19 @@ var (
 func NewNetflowV5() *NetflowV5 {
 	return &NetflowV5{
 		port:    opts.NetflowV5Port,
+		addr:    opts.NetflowV5Addr,
 		workers: opts.NetflowV5Workers,
-		pool:    make(chan chan struct{}, maxWorkers),
 	}
 }
 
 func (i *NetflowV5) run() {
 	// exit if the netflow v5 is disabled
 	if !opts.NetflowV5Enabled {
-		logger.Println("netflowv5 has been disabled")
+		logger.Println("netflow v5 has been disabled")
 		return
 	}
+
+	i.pool = make(chan chan struct{}, maxWorkers)
 
 	hostPort := net.JoinHostPort(i.addr, strconv.Itoa(i.port))
 	udpAddr, _ := net.ResolveUDPAddr("udp", hostPort)
@@ -109,8 +111,11 @@ func (i *NetflowV5) run() {
 	logger.Printf("netflow v5 is running (UDP: listening on [::]:%d workers#: %d)", i.port, i.workers)
 
 	go func() {
-		p := producer.NewProducer(opts.MQName)
+		if !opts.ProducerEnabled {
+			return
+		}
 
+		p := producer.NewProducer(opts.MQName)
 		p.MQConfigFile = path.Join(opts.VFlowConfigPath, opts.MQConfigFile)
 		p.MQErrorCount = &i.stats.MQErrorCount
 		p.Logger = logger
@@ -147,7 +152,6 @@ func (i *NetflowV5) run() {
 func (i *NetflowV5) shutdown() {
 	// exit if the netflow v5 is disabled
 	if !opts.NetflowV5Enabled {
-		logger.Println("netflow v5 disabled")
 		return
 	}
 
@@ -158,7 +162,7 @@ func (i *NetflowV5) shutdown() {
 
 	// logging and close UDP channel
 	logger.Println("netflow v5 has been shutdown")
-	close(netflowV9UDPCh)
+	close(netflowV5UDPCh)
 }
 
 func (i *NetflowV5) netflowV5Worker(wQuit chan struct{}) {
