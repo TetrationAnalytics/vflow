@@ -23,6 +23,10 @@
 package ipfix
 
 import (
+	"errors"
+	verr "github.com/VerizonDigital/vflow/error"
+	"github.com/hashicorp/go-multierror"
+	"github.com/stretchr/testify/assert"
 	"net"
 	"reflect"
 	"testing"
@@ -211,10 +215,17 @@ func TestUnknownDatasetsMessage(t *testing.T) {
 	if l := len(r.DataSets); l != 0 {
 		t.Error("Did not expect any result datasets, but got", l)
 	}
-	expectedErrorStr := `Multiple errors:
-- 127.0.0.1 unknown ipfix template id# 264 for source ID 1
-- 127.0.0.1 unknown ipfix template id# 264 for source ID 1`
-	if err == nil || err.Error() != expectedErrorStr {
-		t.Error("Received unexpected erorr:", err)
+	merr, ok := err.(*multierror.Error)
+	if !ok {
+		t.Error("Received non-multi error:", err)
+	}
+	assert.Equal(t, 2, merr.Len())
+	for _, err := range merr.Errors {
+		actualErr := &verr.UnknownTemplateError{}
+		if errors.As(err, &actualErr) {
+			assert.Equal(t, "127.0.0.1", actualErr.SrcAgentID)
+			assert.EqualValues(t, 264, actualErr.SetID)
+			assert.EqualValues(t, 1, actualErr.SrcID)
+		}
 	}
 }

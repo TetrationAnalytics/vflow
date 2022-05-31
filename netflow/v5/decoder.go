@@ -23,12 +23,18 @@
 package netflow5
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"net"
 
+	"github.com/hashicorp/go-multierror"
+
+	verr "github.com/VerizonDigital/vflow/error"
 	"github.com/VerizonDigital/vflow/reader"
+)
+
+const (
+	expectedVersion = 5
+	protocolStr     = "netflowv5"
 )
 
 type nonfatalError error
@@ -149,9 +155,12 @@ func (h *PacketHeader) unmarshal(r *reader.Reader) error {
 }
 
 func (h *PacketHeader) validate() error {
-
-	if h.Version != 5 {
-		return fmt.Errorf("invalid netflow version, (expected: 5) (received: %d)", h.Version)
+	if h.Version != expectedVersion {
+		return &verr.InvalidProtocolVersionError{
+			Expected: expectedVersion,
+			Received: h.Version,
+			Protocol: protocolStr,
+		}
 	} else if h.Count < 1 || h.Count > 30 {
 		return fmt.Errorf("flow count out of bounds, (expected: [1...30]) (received: %d)", h.Count)
 	}
@@ -282,7 +291,7 @@ func NewDecoder(raddr net.IP, b []byte) *Decoder {
 
 // Decode decodes the flow records
 func (d *Decoder) Decode() (*Message, error) {
-	var msg = new(Message)
+	msg := new(Message)
 
 	// Decode the Packet Header
 	if err := msg.Header.unmarshal(d.reader); err != nil {
@@ -297,19 +306,18 @@ func (d *Decoder) Decode() (*Message, error) {
 	msg.AgentID = d.raddr.String()
 
 	// Decode the Flows
-	var decodeErrors []error
+	var decodeErrors *multierror.Error
 	flowCount := int(msg.Header.Count)
 	if err := d.decodeFlows(flowCount, msg); err != nil {
 		switch err.(type) {
 		case nonfatalError:
-			decodeErrors = append(decodeErrors, err)
+			decodeErrors = multierror.Append(decodeErrors, err)
 		default:
 			return nil, err
 		}
 	}
 
-	return msg, combineErrors(decodeErrors...)
-
+	return msg, decodeErrors.ErrorOrNil()
 }
 
 func (d *Decoder) decodeFlows(flowCount int, msg *Message) error {
@@ -335,20 +343,4 @@ func (d *Decoder) decodeFlows(flowCount int, msg *Message) error {
 	}
 
 	return err
-}
-
-func combineErrors(errorSlice ...error) (err error) {
-	switch len(errorSlice) {
-	case 0:
-	case 1:
-		err = errorSlice[0]
-	default:
-		var errMsg bytes.Buffer
-		errMsg.WriteString("Multiple errors:")
-		for _, subError := range errorSlice {
-			errMsg.WriteString("\n- " + subError.Error())
-		}
-		err = errors.New(errMsg.String())
-	}
-	return
 }
