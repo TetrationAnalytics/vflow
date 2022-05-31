@@ -23,14 +23,20 @@
 package ipfix
 
 import (
-	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"net"
 
+	"github.com/hashicorp/go-multierror"
+
+	verr "github.com/EdgeCast/vflow/error"
 	"github.com/EdgeCast/vflow/log"
 	"github.com/EdgeCast/vflow/reader"
+)
+
+const (
+	expectedVersion = 0x000a
+	protocolStr     = "ipfix"
 )
 
 // Decoder represents IPFIX payload and remote address
@@ -110,7 +116,7 @@ func NewDecoder(raddr net.IP, rport uint16, b []byte) *Decoder {
 
 // Decode decodes the IPFIX raw data
 func (d *Decoder) Decode(mem MemCache) (*Message, error) {
-	var msg = new(Message)
+	msg := new(Message)
 
 	// IPFIX Message Header decoding
 	if err := msg.Header.unmarshal(d.reader); err != nil {
@@ -127,19 +133,19 @@ func (d *Decoder) Decode(mem MemCache) (*Message, error) {
 	// In case there are multiple non-fatal errors, collect them and report all of them.
 	// The rest of the received sets will still be interpreted, until a fatal error is encountered.
 	// A non-fatal error is for example an illegal data record or unknown template id.
-	var decodeErrors []error
+	var decodeErrors *multierror.Error
 	for d.reader.Len() > 4 {
 		if err := d.decodeSet(mem, msg); err != nil {
 			switch err.(type) {
-			case nonfatalError:
-				decodeErrors = append(decodeErrors, err)
+			case *verr.UnknownTemplateError, *verr.InvalidTemplateError:
+				decodeErrors = multierror.Append(decodeErrors, err)
 			default:
 				return nil, err
 			}
 		}
 	}
 
-	return msg, combineErrors(decodeErrors...)
+	return msg, decodeErrors.ErrorOrNil()
 }
 
 // RFC 7011 - part 3.B IPFIX Message Format
@@ -166,9 +172,9 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 		return io.ErrUnexpectedEOF
 	}
 
-	var setID = setHeader.SetID
-	var srcID = msg.Header.DomainID
-	var srcAgentID = msg.AgentID
+	setID := setHeader.SetID
+	srcID := msg.Header.DomainID
+	srcAgentID := msg.AgentID
 
 	var tr TemplateRecord
 	var err error
@@ -183,13 +189,19 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 			}:
 			default:
 			}
-			err = nonfatalError{error: fmt.Errorf("%s unknown ipfix template id# %d for source ID %d",
-				srcAgentID, setID, srcID,
-			)}
+			err = &verr.UnknownTemplateError{
+				Protocol:   protocolStr,
+				SrcAgentID: srcAgentID,
+				SrcID:      srcID,
+				SetID:      setID,
+			}
 		} else if !tr.validate() {
-			err = nonfatalError{error: fmt.Errorf("%s invalid ipfix template id# %d from srcID: %d",
-				srcAgentID, setID, srcID,
-			)}
+			err = &verr.InvalidTemplateError{
+				Protocol:   protocolStr,
+				SrcAgentID: srcAgentID,
+				SrcID:      srcID,
+				SetID:      setID,
+			}
 		} else {
 			log.Logger.Printf("%s retrieved template id# %d from srcID %d",
 				srcAgentID, setID, srcID,
@@ -222,7 +234,7 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 			break
 		} else if setID == 0 {
 			// Invalid set
-			return fmt.Errorf("failed to decodeSet / invalid setID")
+			return verr.ErrInvalidSetID
 		} else {
 			if r := remainingBytes(); r < int(tr.Length) {
 				// In this case, the template/data were probably incorrect/corrupted,
@@ -310,8 +322,12 @@ func (h *MessageHeader) unmarshal(r *reader.Reader) error {
 }
 
 func (h *MessageHeader) validate() error {
-	if h.Version != 0x000a {
-		return fmt.Errorf("invalid ipfix version (%d)", h.Version)
+	if h.Version != expectedVersion {
+		return &verr.InvalidProtocolVersionError{
+			Expected: expectedVersion,
+			Received: h.Version,
+			Protocol: protocolStr,
+		}
 	}
 
 	// TODO: needs more validation
@@ -361,7 +377,6 @@ func (t *TemplateHeader) unmarshal(r *reader.Reader) error {
 	}
 
 	return nil
-
 }
 
 // RFC 7011 3.4.2.2.  Options Template Record Format
@@ -391,7 +406,6 @@ func (t *TemplateHeader) unmarshalOpts(r *reader.Reader) error {
 	}
 
 	return nil
-
 }
 
 // RFC 7011
@@ -635,24 +649,8 @@ func (d *Decoder) decodeData(tr TemplateRecord) ([]DecodedField, error) {
 	}
 
 	if len(fields) == 0 {
-		return nil, fmt.Errorf("failed to decodeData")
+		return nil, verr.ErrNoFieldsDecoded
 	}
 
 	return fields, nil
-}
-
-func combineErrors(errorSlice ...error) (err error) {
-	switch len(errorSlice) {
-	case 0:
-	case 1:
-		err = errorSlice[0]
-	default:
-		var errMsg bytes.Buffer
-		errMsg.WriteString("Multiple errors:")
-		for _, subError := range errorSlice {
-			errMsg.WriteString("\n- " + subError.Error())
-		}
-		err = errors.New(errMsg.String())
-	}
-	return
 }
