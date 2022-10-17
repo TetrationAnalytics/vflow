@@ -41,7 +41,7 @@ func TestMemCacheRetrieve(t *testing.T) {
 	mCache := GetCache("cache.file")
 	d := NewDecoder(ip, port, tpl)
 	d.Decode(mCache)
-	v, ok := mCache.retrieve(256, ip, port, 33792)
+	v, ok := mCache.Retrieve(256, ip, port, 33792)
 	if !ok {
 		t.Error("expected mCache retrieve status true, got", ok)
 	}
@@ -57,9 +57,9 @@ func TestMemCacheInsert(t *testing.T) {
 	mCache := GetCache("cache.file")
 
 	tpl.TemplateID = 310
-	mCache.insert(310, ip, 0, tpl, 512)
+	mCache.Insert(310, ip, 0, tpl, 512)
 
-	v, ok := mCache.retrieve(310, ip, port, 512)
+	v, ok := mCache.Retrieve(310, ip, port, 512)
 	if !ok {
 		t.Error("expected mCache retrieve status true, got", ok)
 	}
@@ -75,11 +75,11 @@ func TestMemCacheAllSetIds(t *testing.T) {
 	mCache := GetCache("cache.file")
 
 	tpl.TemplateID = 310
-	mCache.insert(tpl.TemplateID, ip, port, tpl, 512)
+	mCache.Insert(tpl.TemplateID, ip, port, tpl, 512)
 	tpl.TemplateID = 410
-	mCache.insert(tpl.TemplateID, ip, port, tpl, 512)
+	mCache.Insert(tpl.TemplateID, ip, port, tpl, 512)
 	tpl.TemplateID = 210
-	mCache.insert(tpl.TemplateID, ip, port, tpl, 512)
+	mCache.Insert(tpl.TemplateID, ip, port, tpl, 512)
 
 	expected := []int{210, 310, 410}
 	actual := mCache.allSetIds()
@@ -104,7 +104,7 @@ func TestTemplatesShard_removeExpiredTemplate(t *testing.T) {
 			name: "not expired",
 			fields: fields{
 				Templates: map[uint32]Data{
-					1: Data{
+					1: {
 						Template:  TemplateRecord{},
 						Timestamp: time.Now().Unix() - 5,
 					},
@@ -118,11 +118,11 @@ func TestTemplatesShard_removeExpiredTemplate(t *testing.T) {
 			name: "expired",
 			fields: fields{
 				Templates: map[uint32]Data{
-					1: Data{
+					1: {
 						Template:  TemplateRecord{},
 						Timestamp: time.Now().Unix() - 5,
 					},
-					2: Data{
+					2: {
 						Template:  TemplateRecord{},
 						Timestamp: time.Now().Unix() - 15,
 					},
@@ -151,9 +151,9 @@ func TestMemCache_RemoveExpiredTemplates(t *testing.T) {
 	mCache := GetCache("cache.file")
 
 	tpl.TemplateID = 310
-	mCache.insert(310, ip, port, tpl, 512)
+	mCache.Insert(310, ip, port, tpl, 512)
 
-	v, ok := mCache.retrieve(310, ip, port, 512)
+	v, ok := mCache.Retrieve(310, ip, port, 512)
 	if !ok {
 		t.Error("expected mCache retrieve status true, got", ok)
 	}
@@ -185,7 +185,7 @@ func TestMemCache_RemoveExpiredTemplates(t *testing.T) {
 	removeCancel()
 	select {
 	case <-stopped:
-		v, ok = mCache.retrieve(310, ip, port, 512)
+		v, ok = mCache.Retrieve(310, ip, port, 512)
 		if ok {
 			t.Errorf("expected mCache retrieve status false, got %v", ok)
 		}

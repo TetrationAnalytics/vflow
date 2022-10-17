@@ -64,27 +64,27 @@ type TemplateHeader struct {
 
 // TemplateRecord represents template records
 type TemplateRecord struct {
-	TemplateID           uint16
-	FieldCount           uint16
-	FieldSpecifiers      []TemplateFieldSpecifier
-	ScopeFieldCount      uint16
-	ScopeFieldSpecifiers []TemplateFieldSpecifier
-	// Length is the total length of the data set this template would decode.
-	Length uint16
+	TemplateID           uint16                   `json:"template_id,omitempty"`
+	FieldCount           uint16                   `json:"field_count,omitempty"`
+	FieldSpecifiers      []TemplateFieldSpecifier `json:"field_specifiers,omitempty"`
+	ScopeFieldCount      uint16                   `json:"scope_field_count,omitempty"`
+	ScopeFieldSpecifiers []TemplateFieldSpecifier `json:"scope_field_specifiers,omitempty"`
+	Length               uint16                   `json:"length,omitempty"`
 }
 
 // TemplateFieldSpecifier represents field properties
 type TemplateFieldSpecifier struct {
-	ElementID    uint16
-	Length       uint16
-	EnterpriseNo uint32
+	ElementID    uint16 `json:"element_id,omitempty"`
+	Length       uint16 `json:"length,omitempty"`
+	EnterpriseNo uint32 `json:"enterprise_no,omitempty"`
 }
 
 // Message represents IPFIX decoded data
 type Message struct {
-	AgentID  string
-	Header   MessageHeader
-	DataSets [][]DecodedField
+	AgentID   string
+	Header    MessageHeader
+	Templates []TemplateRecord
+	DataSets  [][]DecodedField
 }
 
 // DecodedField represents a decoded field
@@ -140,7 +140,7 @@ func (d *Decoder) Decode(mem MemCache) (*Message, error) {
 			case *verr.UnknownTemplateError, *verr.InvalidTemplateError:
 				decodeErrors = multierror.Append(decodeErrors, err)
 			default:
-				return nil, err
+				return msg, err
 			}
 		}
 	}
@@ -181,7 +181,7 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	// This check is somewhat redundant with the switch-clause below, but the retrieve() operation should not be executed inside the loop.
 	if setID > 255 {
 		var ok bool
-		if tr, ok = mem.retrieve(setID, d.raddr, d.rport, srcID); !ok {
+		if tr, ok = mem.Retrieve(setID, d.raddr, d.rport, srcID); !ok {
 			select {
 			case rpcChan <- RPCRequest{
 				ID: setHeader.SetID,
@@ -227,7 +227,8 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 				err = tr.unmarshalOpts(d.reader)
 			}
 			if err == nil {
-				mem.insert(tr.TemplateID, d.raddr, d.rport, tr, msg.Header.DomainID)
+				mem.Insert(tr.TemplateID, d.raddr, d.rport, tr, msg.Header.DomainID)
+				msg.Templates = append(msg.Templates, tr)
 			}
 		} else if setID >= 4 && setID <= 255 {
 			// Reserved set, do not read any records

@@ -93,7 +93,7 @@ func NewRPC(mCache MemCache) *IRPC {
 func (r *IRPC) Get(req RPCRequest, resp *TemplateRecord) error {
 	var ok bool
 
-	*resp, ok = r.mCache.retrieve(req.ID, req.IP, req.Port, req.SrcID)
+	*resp, ok = r.mCache.Retrieve(req.ID, req.IP, req.Port, req.SrcID)
 	if !ok {
 		return errNotAvail
 	}
@@ -170,13 +170,14 @@ func RPC(m MemCache, config *RPCConfig) {
 				continue
 			}
 
-			m.insert(req.ID, req.IP, req.Port, *tr, req.SrcID)
+			m.Insert(req.ID, req.IP, req.Port, *tr, req.SrcID)
 			break
 		}
 
 		<-throttle
 	}
 }
+
 func vFlowDiscovery() (*Discovery, error) {
 	// TODO
 	disc := &Discovery{
@@ -237,7 +238,7 @@ func (d *Discovery) mConn() error {
 }
 
 func (d *Discovery) receiverV4() {
-	var b = make([]byte, 1500)
+	b := make([]byte, 1500)
 
 	d.vFlowServers = make(map[string]vFlowServer, 10)
 	conn := d.conn.(*ipv4.PacketConn)
@@ -282,7 +283,7 @@ func (d *Discovery) startV4() {
 }
 
 func (d *Discovery) receiverV6() {
-	var b = make([]byte, 1500)
+	b := make([]byte, 1500)
 
 	d.vFlowServers = make(map[string]vFlowServer, 10)
 	conn := d.conn.(*ipv6.PacketConn)

@@ -96,14 +96,16 @@ func (m MemCache) getShard(id uint16, addr net.IP, srcID uint32) (*TemplatesShar
 	return m[uint(hSum32)%uint(shardNo)], hSum32
 }
 
-func (m *MemCache) insert(id uint16, addr net.IP, tr TemplateRecord, srcID uint32) {
+// Insert inserts an external NetFlow V9 template manually.
+func (m *MemCache) Insert(id uint16, addr net.IP, tr TemplateRecord, srcID uint32) {
 	shard, key := m.getShard(id, addr, srcID)
 	shard.Lock()
 	defer shard.Unlock()
 	shard.Templates[key] = Data{tr, time.Now().Unix()}
 }
 
-func (m *MemCache) retrieve(id uint16, addr net.IP, srcID uint32) (TemplateRecord, bool) {
+// Retrieve returns the NetFlow V9 template record for given parameters.
+func (m *MemCache) Retrieve(id uint16, addr net.IP, srcID uint32) (TemplateRecord, bool) {
 	shard, key := m.getShard(id, addr, srcID)
 	shard.RLock()
 	defer shard.RUnlock()
@@ -124,7 +126,7 @@ func (m MemCache) Dump(cacheFile string) error {
 		return err
 	}
 
-	err = ioutil.WriteFile(cacheFile, b, 0644)
+	err = ioutil.WriteFile(cacheFile, b, 0o644)
 	if err != nil {
 		return err
 	}
