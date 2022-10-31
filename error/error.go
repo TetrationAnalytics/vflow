@@ -41,16 +41,20 @@ type UnknownTemplateError struct {
 	Protocol string
 	// SrcAgentID is the sender's IP of the data packet.
 	SrcAgentID string
+	// SrcPort is the sender's port of the data packet.
+	SrcPort uint16
 	// SrcID is the source domain ID.
 	SrcID uint32
 	// SetID is the flow set's template ID.
 	SetID uint16
+	// Data is the bytes slice of the data set. The header is not included.
+	Data []byte
 }
 
 // Error implements error.
 func (e *UnknownTemplateError) Error() string {
-	return fmt.Sprintf("%s unknown %s template id# %d for source ID %d",
-		e.SrcAgentID, e.Protocol, e.SetID, e.SrcID)
+	return fmt.Sprintf("%s:%d unknown %s template id# %d for source ID %d",
+		e.SrcAgentID, e.SrcPort, e.Protocol, e.SetID, e.SrcID)
 }
 
 // InvalidTemplateError indicates the template received is invalid

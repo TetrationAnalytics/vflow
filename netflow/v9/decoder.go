@@ -445,6 +445,9 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	if setHeader.Length < 4 {
 		return io.ErrUnexpectedEOF
 	}
+	remainingBytes := func() int {
+		return int(setHeader.Length) - (d.reader.ReadCount() - startCount)
+	}
 
 	setID := setHeader.FlowSetID
 	srcID := msg.Header.SrcID
@@ -457,12 +460,20 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 		var ok bool
 		tr, ok = mem.Retrieve(setID, d.raddr, srcID)
 		if !ok {
-			err = &verr.UnknownTemplateError{
+			unknownTemplateErr := &verr.UnknownTemplateError{
 				Protocol:   protocolStr,
 				SrcAgentID: srcAgentID,
 				SrcID:      srcID,
 				SetID:      setID,
 			}
+			// Read the remaining bytes of the data set store it in the error if
+			// available.
+			data, pErr := d.reader.Peek(remainingBytes())
+			if pErr == nil {
+				unknownTemplateErr.Data = make([]byte, len(data))
+				copy(unknownTemplateErr.Data, data)
+			}
+			err = unknownTemplateErr
 		} else if !tr.validate() {
 			err = &verr.InvalidTemplateError{
 				Protocol:   protocolStr,
@@ -478,7 +489,6 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	}
 
 	// the next set should be greater than 4 bytes otherwise that's padding
-	remainingBytes := func() int { return int(setHeader.Length) - (d.reader.ReadCount() - startCount) }
 	for err == nil && remainingBytes() > 4 && d.reader.Len() > 4 {
 		if setID == 0 || setID == 1 {
 			// Template record or template option record
@@ -543,4 +553,26 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	}
 
 	return err
+}
+
+// RetryUnknownTemplateError retry the decode of an unknown template error.
+func RetryUnknownTemplateError(mem MemCache, uErr *verr.UnknownTemplateError) (*Message, error) {
+	addr := net.ParseIP(uErr.SrcAgentID)
+	tr, ok := mem.Retrieve(uErr.SetID, addr, uErr.SrcID)
+	if !ok {
+		return nil, uErr
+	}
+	decoder := Decoder{
+		raddr:  addr,
+		reader: reader.NewReader(uErr.Data),
+	}
+	data, err := decoder.decodeData(tr)
+	if err != nil {
+		return nil, err
+	}
+	msg := &Message{
+		AgentID:  uErr.SrcAgentID,
+		DataSets: [][]DecodedField{data},
+	}
+	return msg, nil
 }

@@ -24,12 +24,16 @@ package netflow9
 
 import (
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
+	"path/filepath"
 	"reflect"
 	"strconv"
 	"strings"
 	"testing"
+
+	verr "github.com/EdgeCast/vflow/error"
 )
 
 type Record struct {
@@ -117,14 +121,14 @@ func init() {
 	}
 
 	processedTemplateAndData = []Record{
-		Record{id: 1, byteCount: 2334, packetCount: 23, sourceIP: "10.128.140.114", sourcePort: 64770, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 2, byteCount: 7204, packetCount: 18, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64770},
-		Record{id: 3, byteCount: 2230, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64771, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 4, byteCount: 5259, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64771},
-		Record{id: 5, byteCount: 2282, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64772, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 6, byteCount: 5162, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64772},
-		Record{id: 7, byteCount: 2294, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64774, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 8, byteCount: 5177, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64774},
+		{id: 1, byteCount: 2334, packetCount: 23, sourceIP: "10.128.140.114", sourcePort: 64770, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 2, byteCount: 7204, packetCount: 18, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64770},
+		{id: 3, byteCount: 2230, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64771, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 4, byteCount: 5259, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64771},
+		{id: 5, byteCount: 2282, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64772, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 6, byteCount: 5162, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64772},
+		{id: 7, byteCount: 2294, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64774, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 8, byteCount: 5177, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64774},
 	}
 
 	// data for template 1024 and 2048
@@ -193,18 +197,18 @@ func init() {
 
 	processedmultipleSetmultipleFlows = []Record{
 		// set 1 : template 1024, 6 flows
-		Record{id: 1, byteCount: 2284, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64775, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 2, byteCount: 5182, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64775},
-		Record{id: 3, byteCount: 2333, packetCount: 23, sourceIP: "10.128.140.114", sourcePort: 64778, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 4, byteCount: 7108, packetCount: 16, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64778},
-		Record{id: 5, byteCount: 2278, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64962, protocol: 6, destIP: "104.244.42.66", destPort: 443},
-		Record{id: 6, byteCount: 5160, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64962},
+		{id: 1, byteCount: 2284, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64775, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 2, byteCount: 5182, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64775},
+		{id: 3, byteCount: 2333, packetCount: 23, sourceIP: "10.128.140.114", sourcePort: 64778, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 4, byteCount: 7108, packetCount: 16, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64778},
+		{id: 5, byteCount: 2278, packetCount: 22, sourceIP: "10.128.140.114", sourcePort: 64962, protocol: 6, destIP: "104.244.42.66", destPort: 443},
+		{id: 6, byteCount: 5160, packetCount: 15, sourceIP: "104.244.42.66", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64962},
 		// set 2: template 2048, 2 flows
-		Record{id: 7, byteCount: 1175, packetCount: 12, sourceIP: "2001:420:40c:1300:95df:be98:6fbb:4f30", sourcePort: 64792, protocol: 6, destIP: "2a03:2880:f022:b:face:b00c::3", destPort: 443},
-		Record{id: 8, byteCount: 4632, packetCount: 10, sourceIP: "2a03:2880:f022:b:face:b00c::3", sourcePort: 443, protocol: 6, destIP: "2001:420:40c:1300:95df:be98:6fbb:4f30", destPort: 64792},
+		{id: 7, byteCount: 1175, packetCount: 12, sourceIP: "2001:420:40c:1300:95df:be98:6fbb:4f30", sourcePort: 64792, protocol: 6, destIP: "2a03:2880:f022:b:face:b00c::3", destPort: 443},
+		{id: 8, byteCount: 4632, packetCount: 10, sourceIP: "2a03:2880:f022:b:face:b00c::3", sourcePort: 443, protocol: 6, destIP: "2001:420:40c:1300:95df:be98:6fbb:4f30", destPort: 64792},
 		// set 4: template 1024, 2 flows
-		Record{id: 9, byteCount: 851, packetCount: 10, sourceIP: "10.128.140.114", sourcePort: 64811, protocol: 6, destIP: "104.91.184.97", destPort: 443},
-		Record{id: 10, byteCount: 3819, packetCount: 8, sourceIP: "104.91.184.97", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64811},
+		{id: 9, byteCount: 851, packetCount: 10, sourceIP: "10.128.140.114", sourcePort: 64811, protocol: 6, destIP: "104.91.184.97", destPort: 443},
+		{id: 10, byteCount: 3819, packetCount: 8, sourceIP: "104.91.184.97", sourcePort: 443, protocol: 6, destIP: "10.128.140.114", destPort: 64811},
 	}
 
 	// template 259
@@ -403,54 +407,54 @@ func init() {
 	}
 
 	n9kRecords = []Record{
-		Record{id: 1, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52208, protocol: 17, destIP: "30.1.4.11", destPort: 47793},
-		Record{id: 2, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50541, protocol: 17, destIP: "30.1.1.11", destPort: 49460},
-		Record{id: 3, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51953, protocol: 17, destIP: "30.1.4.11", destPort: 48048},
-		Record{id: 4, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50468, protocol: 17, destIP: "30.1.1.11", destPort: 49533},
-		Record{id: 5, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50680, protocol: 17, destIP: "30.1.3.11", destPort: 49321},
-		Record{id: 6, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50361, protocol: 17, destIP: "30.1.3.11", destPort: 49640},
-		Record{id: 7, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50344, protocol: 17, destIP: "30.1.3.11", destPort: 49657},
-		Record{id: 8, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50484, protocol: 17, destIP: "30.1.1.11", destPort: 49517},
-		Record{id: 9, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50557, protocol: 17, destIP: "30.1.1.11", destPort: 49444},
-		Record{id: 10, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51952, protocol: 17, destIP: "30.1.4.11", destPort: 48049},
+		{id: 1, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52208, protocol: 17, destIP: "30.1.4.11", destPort: 47793},
+		{id: 2, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50541, protocol: 17, destIP: "30.1.1.11", destPort: 49460},
+		{id: 3, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51953, protocol: 17, destIP: "30.1.4.11", destPort: 48048},
+		{id: 4, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50468, protocol: 17, destIP: "30.1.1.11", destPort: 49533},
+		{id: 5, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50680, protocol: 17, destIP: "30.1.3.11", destPort: 49321},
+		{id: 6, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50361, protocol: 17, destIP: "30.1.3.11", destPort: 49640},
+		{id: 7, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50344, protocol: 17, destIP: "30.1.3.11", destPort: 49657},
+		{id: 8, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50484, protocol: 17, destIP: "30.1.1.11", destPort: 49517},
+		{id: 9, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50557, protocol: 17, destIP: "30.1.1.11", destPort: 49444},
+		{id: 10, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51952, protocol: 17, destIP: "30.1.4.11", destPort: 48049},
 
-		Record{id: 11, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50548, protocol: 17, destIP: "30.1.1.11", destPort: 49453},
-		Record{id: 12, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50540, protocol: 17, destIP: "30.1.1.11", destPort: 49461},
-		Record{id: 13, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52209, protocol: 17, destIP: "30.1.4.11", destPort: 47792},
-		Record{id: 14, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50617, protocol: 17, destIP: "30.1.3.11", destPort: 49384},
-		Record{id: 15, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50409, protocol: 17, destIP: "30.1.3.11", destPort: 49592},
-		Record{id: 16, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50469, protocol: 17, destIP: "30.1.1.11", destPort: 49532},
-		Record{id: 17, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50485, protocol: 17, destIP: "30.1.1.11", destPort: 49516},
-		Record{id: 18, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50616, protocol: 17, destIP: "30.1.3.11", destPort: 49385},
-		Record{id: 19, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50408, protocol: 17, destIP: "30.1.3.11", destPort: 49593},
-		Record{id: 20, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50601, protocol: 17, destIP: "30.1.3.11", destPort: 49400},
+		{id: 11, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50548, protocol: 17, destIP: "30.1.1.11", destPort: 49453},
+		{id: 12, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50540, protocol: 17, destIP: "30.1.1.11", destPort: 49461},
+		{id: 13, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52209, protocol: 17, destIP: "30.1.4.11", destPort: 47792},
+		{id: 14, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50617, protocol: 17, destIP: "30.1.3.11", destPort: 49384},
+		{id: 15, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50409, protocol: 17, destIP: "30.1.3.11", destPort: 49592},
+		{id: 16, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50469, protocol: 17, destIP: "30.1.1.11", destPort: 49532},
+		{id: 17, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50485, protocol: 17, destIP: "30.1.1.11", destPort: 49516},
+		{id: 18, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50616, protocol: 17, destIP: "30.1.3.11", destPort: 49385},
+		{id: 19, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50408, protocol: 17, destIP: "30.1.3.11", destPort: 49593},
+		{id: 20, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50601, protocol: 17, destIP: "30.1.3.11", destPort: 49400},
 
-		Record{id: 21, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50425, protocol: 17, destIP: "30.1.3.11", destPort: 49576},
-		Record{id: 22, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50556, protocol: 17, destIP: "30.1.1.11", destPort: 49445},
-		Record{id: 23, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50492, protocol: 17, destIP: "30.1.1.11", destPort: 49509},
-		Record{id: 24, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50549, protocol: 17, destIP: "30.1.1.11", destPort: 49452},
-		Record{id: 25, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50533, protocol: 17, destIP: "30.1.1.11", destPort: 49468},
-		Record{id: 26, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50360, protocol: 17, destIP: "30.1.3.11", destPort: 49641},
-		Record{id: 27, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50681, protocol: 17, destIP: "30.1.3.11", destPort: 49320},
-		Record{id: 28, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51888, protocol: 17, destIP: "30.1.4.11", destPort: 48113},
-		Record{id: 29, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50600, protocol: 17, destIP: "30.1.3.11", destPort: 49401},
-		Record{id: 30, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52145, protocol: 17, destIP: "30.1.4.11", destPort: 47856},
+		{id: 21, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50425, protocol: 17, destIP: "30.1.3.11", destPort: 49576},
+		{id: 22, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50556, protocol: 17, destIP: "30.1.1.11", destPort: 49445},
+		{id: 23, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50492, protocol: 17, destIP: "30.1.1.11", destPort: 49509},
+		{id: 24, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50549, protocol: 17, destIP: "30.1.1.11", destPort: 49452},
+		{id: 25, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50533, protocol: 17, destIP: "30.1.1.11", destPort: 49468},
+		{id: 26, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50360, protocol: 17, destIP: "30.1.3.11", destPort: 49641},
+		{id: 27, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50681, protocol: 17, destIP: "30.1.3.11", destPort: 49320},
+		{id: 28, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51888, protocol: 17, destIP: "30.1.4.11", destPort: 48113},
+		{id: 29, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50600, protocol: 17, destIP: "30.1.3.11", destPort: 49401},
+		{id: 30, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52145, protocol: 17, destIP: "30.1.4.11", destPort: 47856},
 
-		Record{id: 31, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50476, protocol: 17, destIP: "30.1.1.11", destPort: 49525},
-		Record{id: 32, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50665, protocol: 17, destIP: "30.1.3.11", destPort: 49336},
-		Record{id: 33, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50493, protocol: 17, destIP: "30.1.1.11", destPort: 49508},
-		Record{id: 34, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50532, protocol: 17, destIP: "30.1.1.11", destPort: 49469},
-		Record{id: 35, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50477, protocol: 17, destIP: "30.1.1.11", destPort: 49524},
-		Record{id: 36, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50664, protocol: 17, destIP: "30.1.3.11", destPort: 49337},
-		Record{id: 37, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52144, protocol: 17, destIP: "30.1.4.11", destPort: 47857},
-		Record{id: 38, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50424, protocol: 17, destIP: "30.1.3.11", destPort: 49577},
-		Record{id: 39, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50345, protocol: 17, destIP: "30.1.3.11", destPort: 49656},
-		Record{id: 40, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51889, protocol: 17, destIP: "30.1.4.11", destPort: 48112},
+		{id: 31, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50476, protocol: 17, destIP: "30.1.1.11", destPort: 49525},
+		{id: 32, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50665, protocol: 17, destIP: "30.1.3.11", destPort: 49336},
+		{id: 33, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50493, protocol: 17, destIP: "30.1.1.11", destPort: 49508},
+		{id: 34, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50532, protocol: 17, destIP: "30.1.1.11", destPort: 49469},
+		{id: 35, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50477, protocol: 17, destIP: "30.1.1.11", destPort: 49524},
+		{id: 36, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50664, protocol: 17, destIP: "30.1.3.11", destPort: 49337},
+		{id: 37, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 52144, protocol: 17, destIP: "30.1.4.11", destPort: 47857},
+		{id: 38, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50424, protocol: 17, destIP: "30.1.3.11", destPort: 49577},
+		{id: 39, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50345, protocol: 17, destIP: "30.1.3.11", destPort: 49656},
+		{id: 40, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.2.11", sourcePort: 51889, protocol: 17, destIP: "30.1.4.11", destPort: 48112},
 
-		Record{id: 41, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.4.11", sourcePort: 50449, protocol: 17, destIP: "30.1.2.11", destPort: 49552},
-		Record{id: 42, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50753, protocol: 17, destIP: "30.1.3.11", destPort: 49248},
-		Record{id: 43, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.4.11", sourcePort: 50554, protocol: 17, destIP: "30.1.2.11", destPort: 49447},
-		Record{id: 44, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50840, protocol: 17, destIP: "30.1.1.11", destPort: 49161},
+		{id: 41, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.4.11", sourcePort: 50449, protocol: 17, destIP: "30.1.2.11", destPort: 49552},
+		{id: 42, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.1.11", sourcePort: 50753, protocol: 17, destIP: "30.1.3.11", destPort: 49248},
+		{id: 43, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.4.11", sourcePort: 50554, protocol: 17, destIP: "30.1.2.11", destPort: 49447},
+		{id: 44, byteCount: 230528, packetCount: 1801, sourceIP: "30.1.3.11", sourcePort: 50840, protocol: 17, destIP: "30.1.1.11", destPort: 49161},
 	}
 
 	templateRecordWithOptions = []byte{
@@ -738,5 +742,74 @@ func TestOptionsDataRecord(t *testing.T) {
 	}
 	if l := len(r.DataSets); l != 4 {
 		t.Errorf("Expected 4 datasets, found %d", len(r.DataSets))
+	}
+}
+
+func TestRetryDecodeError(t *testing.T) {
+	ip := net.ParseIP("127.0.0.1")
+	tmp := t.TempDir()
+	mCache := GetCache(filepath.Join(tmp, "v9cache.file"))
+
+	// Decode data directly should result in unknown template error.
+	d := NewDecoder(ip, n9kNetFlowMessage)
+	_, err := d.Decode(mCache)
+	if err == nil {
+		t.Fatal("expect error happened but receive none")
+	}
+	var uErrs []*verr.UnknownTemplateError
+	for uErr := errors.Unwrap(err); uErr != nil; uErr = errors.Unwrap(uErr) {
+		var unknownErr *verr.UnknownTemplateError
+		if errors.As(uErr, &unknownErr) {
+			uErrs = append(uErrs, unknownErr)
+		}
+	}
+	if len(uErrs) != 44 {
+		t.Error("wrong number of errs, expected 44, received", len(uErrs))
+	}
+
+	// Retry directly will just result in the same error.
+	uErr1 := uErrs[0]
+	if _, retryErr := RetryUnknownTemplateError(mCache, uErr1); retryErr != nil {
+		uErr, ok := retryErr.(*verr.UnknownTemplateError)
+		if !ok {
+			t.Fatalf("expected UnknownTemplateError, received %v", retryErr)
+		}
+		if uErr.SrcAgentID != uErr1.SrcAgentID ||
+			uErr.SetID != uErr1.SetID ||
+			uErr.SrcID != uErr1.SrcID {
+			t.Fatalf("unexpected UnknownTemplateError, received %v", retryErr)
+		}
+	} else {
+		t.Error("expect error happened but receive none in retry")
+	}
+
+	// Load template
+	tplDec := NewDecoder(ip, n9kTemplate)
+	tplMsg, err := tplDec.Decode(mCache)
+	if err != nil {
+		t.Fatal("unexpected error happened while decoding template:", err)
+	}
+	if len(tplMsg.Templates) == 0 {
+		t.Fatal("expect 1 template")
+	}
+
+	// Retry should decode properly now.
+	for i, uErr := range uErrs {
+		m, retryErr := RetryUnknownTemplateError(mCache, uErr)
+		if retryErr != nil {
+			t.Error("unexpected error in retry", retryErr)
+			continue
+		}
+		if len(m.DataSets) == 0 {
+			t.Error("expect 1 data set decoded")
+			continue
+		}
+		record, err := getFlowRecord(i, m.DataSets[0])
+		if err != nil {
+			t.Error(err.Error())
+		}
+		if err = validateParsedRecord(i, record, n9kRecords[i]); err != nil {
+			t.Error(err.Error())
+		}
 	}
 }
