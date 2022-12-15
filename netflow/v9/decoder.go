@@ -66,19 +66,18 @@ type TemplateHeader struct {
 
 // TemplateFieldSpecifier represents field properties
 type TemplateFieldSpecifier struct {
-	ElementID uint16
-	Length    uint16
+	ElementID uint16 `json:"element_id,omitempty"`
+	Length    uint16 `json:"length,omitempty"`
 }
 
 // TemplateRecord represents template fields
 type TemplateRecord struct {
-	TemplateID           uint16
-	FieldCount           uint16
-	FieldSpecifiers      []TemplateFieldSpecifier
-	ScopeFieldCount      uint16
-	ScopeFieldSpecifiers []TemplateFieldSpecifier
-	// Length is the total length of the data set this template would decode.
-	Length uint16
+	TemplateID           uint16                   `json:"template_id,omitempty"`
+	FieldCount           uint16                   `json:"field_count,omitempty"`
+	FieldSpecifiers      []TemplateFieldSpecifier `json:"field_specifiers,omitempty"`
+	ScopeFieldCount      uint16                   `json:"scope_field_count,omitempty"`
+	ScopeFieldSpecifiers []TemplateFieldSpecifier `json:"scope_field_specifiers,omitempty"`
+	Length               uint16                   `json:"length,omitempty"`
 }
 
 // DecodedField represents a decoded field
@@ -97,9 +96,10 @@ type Decoder struct {
 
 // Message represents Netflow decoded data
 type Message struct {
-	AgentID  string
-	Header   PacketHeader
-	DataSets [][]DecodedField
+	AgentID   string
+	Header    PacketHeader
+	Templates []TemplateRecord
+	DataSets  [][]DecodedField
 }
 
 //   The Packet Header format is specified as:
@@ -427,7 +427,7 @@ func (d *Decoder) Decode(mem MemCache) (*Message, error) {
 			case *verr.UnknownTemplateError, *verr.InvalidTemplateError:
 				decodeErrors = multierror.Append(decodeErrors, err)
 			default:
-				return nil, err
+				return msg, err
 			}
 		}
 	}
@@ -445,6 +445,9 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	if setHeader.Length < 4 {
 		return io.ErrUnexpectedEOF
 	}
+	remainingBytes := func() int {
+		return int(setHeader.Length) - (d.reader.ReadCount() - startCount)
+	}
 
 	setID := setHeader.FlowSetID
 	srcID := msg.Header.SrcID
@@ -455,14 +458,22 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	// This check is somewhat redundant with the switch-clause below, but the retrieve() operation should not be executed inside the loop.
 	if setID > 255 {
 		var ok bool
-		tr, ok = mem.retrieve(setID, d.raddr, srcID)
+		tr, ok = mem.Retrieve(setID, d.raddr, srcID)
 		if !ok {
-			err = &verr.UnknownTemplateError{
+			unknownTemplateErr := &verr.UnknownTemplateError{
 				Protocol:   protocolStr,
 				SrcAgentID: srcAgentID,
 				SrcID:      srcID,
 				SetID:      setID,
 			}
+			// Read the remaining bytes of the data set store it in the error if
+			// available.
+			data, pErr := d.reader.Peek(remainingBytes())
+			if pErr == nil {
+				unknownTemplateErr.Data = make([]byte, len(data))
+				copy(unknownTemplateErr.Data, data)
+			}
+			err = unknownTemplateErr
 		} else if !tr.validate() {
 			err = &verr.InvalidTemplateError{
 				Protocol:   protocolStr,
@@ -478,7 +489,6 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	}
 
 	// the next set should be greater than 4 bytes otherwise that's padding
-	remainingBytes := func() int { return int(setHeader.Length) - (d.reader.ReadCount() - startCount) }
 	for err == nil && remainingBytes() > 4 && d.reader.Len() > 4 {
 		if setID == 0 || setID == 1 {
 			// Template record or template option record
@@ -489,7 +499,8 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 				err = tr.unmarshalOpts(d.reader)
 			}
 			if err == nil {
-				mem.insert(tr.TemplateID, d.raddr, tr, srcID)
+				mem.Insert(tr.TemplateID, d.raddr, tr, srcID)
+				msg.Templates = append(msg.Templates, tr)
 			}
 		} else if setID >= 2 && setID <= 255 {
 			// Reserved set, do not read any records
@@ -542,4 +553,26 @@ func (d *Decoder) decodeSet(mem MemCache, msg *Message) error {
 	}
 
 	return err
+}
+
+// RetryUnknownTemplateError retry the decode of an unknown template error.
+func RetryUnknownTemplateError(mem MemCache, uErr *verr.UnknownTemplateError) (*Message, error) {
+	addr := net.ParseIP(uErr.SrcAgentID)
+	tr, ok := mem.Retrieve(uErr.SetID, addr, uErr.SrcID)
+	if !ok {
+		return nil, uErr
+	}
+	decoder := Decoder{
+		raddr:  addr,
+		reader: reader.NewReader(uErr.Data),
+	}
+	data, err := decoder.decodeData(tr)
+	if err != nil {
+		return nil, err
+	}
+	msg := &Message{
+		AgentID:  uErr.SrcAgentID,
+		DataSets: [][]DecodedField{data},
+	}
+	return msg, nil
 }

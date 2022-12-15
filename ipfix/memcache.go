@@ -102,14 +102,16 @@ func (m MemCache) getShard(id uint16, addr net.IP, port uint16, srcID uint32) (*
 	return m[uint(hSum32)%uint(shardNo)], hSum32
 }
 
-func (m MemCache) insert(id uint16, addr net.IP, srcPort uint16, tr TemplateRecord, srcID uint32) {
+// Insert inserts an external IPFIX template manually.
+func (m MemCache) Insert(id uint16, addr net.IP, srcPort uint16, tr TemplateRecord, srcID uint32) {
 	shard, key := m.getShard(id, addr, srcPort, srcID)
 	shard.Lock()
 	defer shard.Unlock()
 	shard.Templates[key] = Data{tr, time.Now().Unix()}
 }
 
-func (m MemCache) retrieve(id uint16, addr net.IP, srcPort uint16, srcID uint32) (TemplateRecord, bool) {
+// Retrieve returns the IPFIX template record for given parameters.
+func (m MemCache) Retrieve(id uint16, addr net.IP, srcPort uint16, srcID uint32) (TemplateRecord, bool) {
 	shard, key := m.getShard(id, addr, srcPort, srcID)
 	shard.RLock()
 	defer shard.RUnlock()
@@ -148,7 +150,7 @@ func (m MemCache) Dump(cacheFile string) error {
 		return err
 	}
 
-	err = ioutil.WriteFile(cacheFile, b, 0644)
+	err = ioutil.WriteFile(cacheFile, b, 0o644)
 	if err != nil {
 		return err
 	}
